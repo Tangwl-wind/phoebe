@@ -2,6 +2,7 @@
 #define PH_SCATTERING_MATRIX_H
 
 #include "interaction_3ph.h"
+#include "interaction_phmag.h"
 #include "phonon_h0.h"
 #include "base_ph_scattering_matrix.h"
 #include "vector_bte.h"
@@ -37,9 +38,17 @@ class PhScatteringMatrix : virtual public BasePhScatteringMatrix {
                      BaseBandStructure &outerBandStructure_,
                      PhononH0 *phononH0_ = nullptr);
 
+  /**
+   * Optional setter enabling phonon–magnon scattering.
+   */
+  void setPhononMagnonCoupling(BaseBandStructure *magnonBandStructure_,
+                               std::shared_ptr<InteractionPhMag> phMagCoupling_);
+
  protected:
 
   PhononH0 *phononH0;
+  BaseBandStructure *magnonBandStructure = nullptr;
+  std::shared_ptr<InteractionPhMag> phMagCoupling;
 
   // implementation of the scattering matrix
   void builder(std::shared_ptr<VectorBTE> linewidth,
@@ -75,9 +84,19 @@ class PhScatteringMatrix : virtual public BasePhScatteringMatrix {
                                 std::vector<VectorBTE> &outPopulations,
                                 BaseBandStructure &phBandStructure,
                                 BaseBandStructure &elBandStructure,
-                                StatisticsSweep& statisticsSweep, 
+                                StatisticsSweep& statisticsSweep,
                                 InteractionElPhWan &couplingElPhWan,
                                 std::shared_ptr<VectorBTE> linewidth);
+
+  friend void addPhMagScattering(BasePhScatteringMatrix &matrix, Context &context,
+                                 std::vector<VectorBTE> &inPopulations,
+                                 std::vector<VectorBTE> &outPopulations,
+                                 BaseBandStructure &phBandStructure,
+                                 BaseBandStructure &magBandStructure,
+                                 Eigen::MatrixXd &phBose,
+                                 Eigen::MatrixXd &magBose,
+                                 InteractionPhMag &couplingPhMag,
+                                 std::shared_ptr<VectorBTE> linewidth);
 
 };
 

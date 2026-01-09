@@ -1,0 +1,25 @@
+appName = "phononTransport"
+
+sumRuleFC2 = "simple"
+phFC2FileName = "qe-phonons/silicon.fc"
+phFC3FileName = "thirdorder.py-anharmonic/FORCE_CONSTANTS_3RD"
+
+# optional: external magnon data is NOT declared here; load it in the driver
+# (e.g., with ActiveBandStructure::fromTabulatedData using ../magnon-tabulated/)
+# and pass it to PhScatteringMatrix::setPhononMagnonCoupling before calling builder
+
+qMesh = [6,6,6]
+temperatures = [300.]
+
+smearingMethod = "gaussian"
+smearingWidth = 10. cmm1
+
+solverBTE = ["iterative", "variational", "relaxons"]
+# for a production relaxons run, use this -- otherwise, false
+symmetrizeMatrix = true
+scatteringMatrixInMemory = true
+
+outputUNTimes = true
+boundaryLength = 1. mum
+
+windowType = "population"

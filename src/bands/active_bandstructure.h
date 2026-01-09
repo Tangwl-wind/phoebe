@@ -8,6 +8,7 @@
 #include "points.h"
 #include "statistics_sweep.h"
 #include "window.h"
+#include <vector>
 
 /** Class container of the quasiparticle band structure, i.e. energies,
  * velocities, eigenvectors and wavevectors.
@@ -37,6 +38,21 @@ public:
   ActiveBandStructure(const Points &points_,
                       HarmonicHamiltonian *h0, const bool &withEigenvectors,
                       const bool &withVelocities);
+
+  /**
+   * Constructor for tabulated band structures (e.g. external magnon data)
+   * where energies/eigenvectors are provided rather than interpolated from a
+   * Hamiltonian.
+   */
+  ActiveBandStructure(const Points &points_, const Particle &particle_,
+                      const int &numBandsFull, const bool &withEigenvectors,
+                      const bool &withVelocities);
+
+  /** Build an ActiveBandStructure from externally provided data. */
+  static ActiveBandStructure fromTabulatedData(
+      const Particle &particle, Points points,
+      const std::vector<Eigen::VectorXd> &energiesByPoint,
+      const std::vector<Eigen::MatrixXcd> &eigenvectorsByPoint);
 
   /** Get the Particle object associated with this class
    * @return particle: a Particle object, describing e.g. whether this

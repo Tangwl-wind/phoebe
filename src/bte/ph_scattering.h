@@ -20,11 +20,20 @@ void addPhPhScattering(BasePhScatteringMatrix &matrix, Context &context,
 
 void addIsotopeScattering(BasePhScatteringMatrix &matrix, Context &context,
                                 std::vector<VectorBTE> &inPopulations,
-                                std::vector<VectorBTE> &outPopulations, 
+                                std::vector<VectorBTE> &outPopulations,
                                 std::vector<std::tuple<std::vector<int>, int>> qPairIterator,
                                 Eigen::MatrixXd &innerBose, Eigen::MatrixXd &outerBose,
                                 BaseBandStructure &innerBandStructure,
                                 BaseBandStructure &outerBandStructure,
                                 std::shared_ptr<VectorBTE> linewidth);
+
+void addPhMagScattering(BasePhScatteringMatrix &matrix, Context &context,
+                        std::vector<VectorBTE> &inPopulations,
+                        std::vector<VectorBTE> &outPopulations,
+                        BaseBandStructure &phBandStructure,
+                        BaseBandStructure &magBandStructure,
+                        Eigen::MatrixXd &phBose, Eigen::MatrixXd &magBose,
+                        InteractionPhMag &couplingPhMag,
+                        std::shared_ptr<VectorBTE> linewidth);
 
 #endif

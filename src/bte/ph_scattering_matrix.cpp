@@ -6,6 +6,8 @@
 #include "parser.h"
 #include "general_scattering.h"
 #include "ph_scattering.h"
+#include "interaction_phmag.h"
+#include "interaction_phmag_j.h"
 #include "phel_scattering.h"
 #include "ifc3_parser.h"
 #include "interaction_elph.h"
@@ -23,6 +25,13 @@ PhScatteringMatrix::PhScatteringMatrix(Context &context_,
   if (&innerBandStructure != &outerBandStructure && phononH0 == nullptr) {
     DeveloperError("PhScatteringMatrix needs phononH0 for incommensurate grids");
   }
+}
+
+void PhScatteringMatrix::setPhononMagnonCoupling(
+    BaseBandStructure *magnonBandStructure_,
+    std::shared_ptr<InteractionPhMag> phMagCoupling_) {
+  magnonBandStructure = magnonBandStructure_;
+  phMagCoupling = std::move(phMagCoupling_);
 }
 
 void PhScatteringMatrix::builder(std::shared_ptr<VectorBTE> linewidth,
@@ -45,11 +54,24 @@ void PhScatteringMatrix::builder(std::shared_ptr<VectorBTE> linewidth,
   Eigen::MatrixXd outerBose = precomputeOccupations(outerBandStructure);
   Eigen::MatrixXd innerBose = precomputeOccupations(innerBandStructure);
 
+  Crystal crystal = innerBandStructure.getPoints().getCrystal();
+
+  if (magnonBandStructure != nullptr && !phMagCoupling &&
+      !context.getPhMagJFileName().empty()) {
+    auto jCoupling = std::make_shared<InteractionPhMagJ>(
+        InteractionPhMagJ::parse(context, crystal));
+    phMagCoupling = std::make_shared<InteractionPhMag>();
+    phMagCoupling->setThirdOrderCoupling(jCoupling);
+  }
+
+  Eigen::MatrixXd magnonBose;
+  if (magnonBandStructure != nullptr && phMagCoupling) {
+    magnonBose = precomputeOccupations(*magnonBandStructure);
+  }
+
   // generate the points on which these processes will be computed
   std::vector<std::tuple<std::vector<int>, int>> qPairIterator =
                                         getIteratorWavevectorPairs();
-
-  Crystal crystal = innerBandStructure.getPoints().getCrystal();
 
   // here we call the function to add ph-ph scattering
   if(!context.getPhFC3FileName().empty()) {
@@ -73,6 +95,12 @@ void PhScatteringMatrix::builder(std::shared_ptr<VectorBTE> linewidth,
                                   innerBose, outerBose,
                                   innerBandStructure, outerBandStructure,
                                   linewidth);
+  }
+
+  if (magnonBandStructure != nullptr && phMagCoupling) {
+    addPhMagScattering(*this, context, inPopulations, outPopulations,
+                       outerBandStructure, *magnonBandStructure, outerBose,
+                       magnonBose, *phMagCoupling, linewidth);
   }
 
   // Add boundary scattering
@@ -245,6 +273,5 @@ void PhScatteringMatrix::builder(std::shared_ptr<VectorBTE> linewidth,
     }
   }
 }
-
 
 

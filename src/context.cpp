@@ -456,6 +456,9 @@ void Context::setupFromInput(const std::string &fileName) {
       if (parameterName == "phFC3FileName") {
         phFC3FileName = parseString(val);
       }
+      if (parameterName == "phMagJFileName") {
+        phMagJFileName = parseString(val);
+      }
       if (parameterName == "phonopyDispFileName") {
         phonopyDispFileName = parseString(val);
       }
@@ -890,6 +893,7 @@ void Context::printInputSummary(const std::string &fileName) {
     std::cout << "sumRuleFC2 = " << sumRuleFC2 << std::endl;
     if (appName == "phononLifetimes" || appName == "phononTransport") {
       std::cout << "phFC3FileName = " << phFC3FileName << std::endl;
+      std::cout << "phMagJFileName = " << phMagJFileName << std::endl;
     }
     if (!phonopyDispFileName.empty()) {
       std::cout << "phonopyDispFileName = " << phonopyDispFileName << std::endl;
@@ -1259,6 +1263,8 @@ void Context::setPhFC2FileName(const std::string &x) { phFC2FileName = x; }
 
 std::string Context::getPhFC3FileName() { return phFC3FileName; }
 void Context::setPhFC3FileName(const std::string &x) { phFC3FileName = x; }
+std::string Context::getPhMagJFileName() { return phMagJFileName; }
+void Context::setPhMagJFileName(const std::string &x) { phMagJFileName = x; }
 
 std::string Context::getPhonopyDispFileName() { return phonopyDispFileName; }
 /* just used as a test function */
