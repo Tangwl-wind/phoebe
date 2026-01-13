@@ -88,7 +88,7 @@ class PhScatteringMatrix : virtual public BasePhScatteringMatrix {
                                 InteractionElPhWan &couplingElPhWan,
                                 std::shared_ptr<VectorBTE> linewidth);
 
-  friend void addPhMagScattering(BasePhScatteringMatrix &matrix, Context &context,
+  friend void addPhMagScattering(PhScatteringMatrix &matrix, Context &context,
                                  std::vector<VectorBTE> &inPopulations,
                                  std::vector<VectorBTE> &outPopulations,
                                  BaseBandStructure &phBandStructure,

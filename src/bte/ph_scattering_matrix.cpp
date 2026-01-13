@@ -274,4 +274,3 @@ void PhScatteringMatrix::builder(std::shared_ptr<VectorBTE> linewidth,
   }
 }
 
-

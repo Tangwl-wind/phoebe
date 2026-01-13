@@ -573,7 +573,7 @@ void addPhPhScattering(BasePhScatteringMatrix &matrix, Context &context,
 
 // PHONON-MAGNON SCATTERING ================================================
 
-void addPhMagScattering(BasePhScatteringMatrix &matrix, Context &context,
+void addPhMagScattering(PhScatteringMatrix &matrix, Context &context,
                         std::vector<VectorBTE> &inPopulations,
                         std::vector<VectorBTE> &outPopulations,
                         BaseBandStructure &phBandStructure,
