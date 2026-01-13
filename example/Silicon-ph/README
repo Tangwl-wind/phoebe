@@ -5,3 +5,13 @@
 # these .in files
 #
 # Just make sure you point the .in files to whatever anharnonic data you generate!
+
+# For phonon thermal transport including the new phonon–magnon scattering path,
+# you can use phononTransport_phMag.in. It reuses the same harmonic and
+# anharmonic force constants as phononTransport.in.
+# Note: there is no phonon–magnon keyword inside the .in file. Magnon inputs
+# must be wired in the driver code, e.g.:
+#   auto magBand = ActiveBandStructure::fromTabulatedData(...);
+#   phScatteringMatrix.setPhononMagnonCoupling(&magBand, phMagCoupling);
+#   phScatteringMatrix.builder(...);
+# You can load the tabulated sample in ../magnon-tabulated/ as the magnon input.

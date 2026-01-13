@@ -1,0 +1,14 @@
+# complex eigenvectors grouped by k-point; each block is 2 lines (2x2)
+# format per line: re11 im11  re12 im12
+#                  re21 im21  re22 im22
+1.0 0.0  0.0 0.0
+0.0 0.0  1.0 0.0
+
+0.98 0.00  0.10 0.02
+-0.10 0.02  0.98 0.00
+
+0.97 0.01 -0.08 0.03
+0.08 -0.03  0.97 -0.01
+
+0.95 -0.01  0.12 0.04
+-0.12 0.04  0.95 0.01

@@ -188,8 +188,129 @@ ActiveBandStructure::ActiveBandStructure(const Points &points_,
   mpi->allReduceSum(&energies);
   mpi->allReduceSum(&velocities);
   mpi->allReduceSum(&eigenvectors);
-  Kokkos::Profiling::popRegion(); // abs band structure 
+  Kokkos::Profiling::popRegion(); // abs band structure
 
+}
+
+ActiveBandStructure::ActiveBandStructure(const Points &points_,
+                                         const Particle &particle_,
+                                         const int &numBandsFull_,
+                                         const bool &withEigenvectors,
+                                         const bool &withVelocities)
+    : particle(particle_), points(points_) {
+
+  Kokkos::Profiling::pushRegion(
+      "ActiveBandStructure external/tabulated constructor");
+
+  numPoints = points.getNumPoints();
+  numFullBands = numBandsFull_;
+  numBands = Eigen::VectorXi::Constant(numPoints, numFullBands);
+  numStates = numFullBands * numPoints;
+  hasEigenvectors = withEigenvectors;
+  hasVelocities = withVelocities;
+
+  if (mpi->mpiHead()) {
+    double x = numPoints * numFullBands;
+    x *= 8;
+    if (hasVelocities) {
+      double xtemp = numFullBands * numFullBands * 3;
+      xtemp *= numPoints;
+      x += xtemp * 16;
+    }
+    if (hasEigenvectors) {
+      double xtemp = numFullBands * numFullBands;
+      xtemp *= numPoints;
+      x += xtemp * 16;
+    }
+    x *= 1. / pow(1024, 3);
+    std::cout << std::setprecision(4);
+    std::cout << "Allocating " << x
+              << " GB (per MPI process) for external band structure."
+              << std::endl;
+  }
+  mpi->barrier();
+
+  try {
+    energies.resize(numPoints * numFullBands, 0.);
+  } catch (std::bad_alloc &e) {
+    Error("Failed to allocate band structure energies.\n"
+          "You are likely out of memory.");
+  }
+  try {
+    if (withEigenvectors)
+      eigenvectors.resize(numPoints * numFullBands * numFullBands, complexZero);
+  } catch (std::bad_alloc &e) {
+    Error("Failed to allocate band structure eigenvectors.\n"
+          "You are likely out of memory.");
+  }
+  try {
+    if (withVelocities) {
+      size_t size = numPoints;
+      size *= numFullBands;
+      size *= size_t(numFullBands) * size_t(3);
+      velocities.resize(size, complexZero);
+    }
+  } catch (std::bad_alloc &e) {
+    Error("Failed to allocate band structure velocities.\n"
+          "You are likely out of memory.");
+  }
+
+  windowMethod = Window::nothing;
+  buildIndices();
+
+  Kokkos::Profiling::popRegion();
+}
+
+ActiveBandStructure ActiveBandStructure::fromTabulatedData(
+    const Particle &particle, Points points,
+    const std::vector<Eigen::VectorXd> &energiesByPoint,
+    const std::vector<Eigen::MatrixXcd> &eigenvectorsByPoint) {
+
+  int numPoints = points.getNumPoints();
+  if (int(energiesByPoint.size()) != numPoints) {
+    Error("fromTabulatedData: mismatch between number of points and provided "
+          "energy slices");
+  }
+  int numBands = energiesByPoint.empty() ? 0 : energiesByPoint.front().size();
+  for (const auto &energies : energiesByPoint) {
+    if (energies.size() != numBands) {
+      Error("fromTabulatedData: non-uniform band count across points");
+    }
+  }
+
+  bool withEigenvectors = !eigenvectorsByPoint.empty();
+  if (withEigenvectors && int(eigenvectorsByPoint.size()) != numPoints) {
+    Error("fromTabulatedData: eigenvector slices must match point count");
+  }
+  if (withEigenvectors) {
+    for (const auto &ev : eigenvectorsByPoint) {
+      if (ev.rows() != numBands || ev.cols() != numBands) {
+        Error("fromTabulatedData: eigenvectors must be square with size equal "
+              "to band count");
+      }
+    }
+  }
+
+  ActiveBandStructure bandStructure(points, particle, numBands,
+                                    withEigenvectors, false);
+
+  for (int ik = 0; ik < numPoints; ++ik) {
+    Point point = points.getPoint(ik);
+    Eigen::VectorXd energies = energiesByPoint[ik];
+    bandStructure.setEnergies(point, energies);
+    if (withEigenvectors) {
+      Eigen::MatrixXcd eigen = eigenvectorsByPoint[ik];
+      bandStructure.setEigenvectors(point, eigen);
+    }
+  }
+
+  mpi->allReduceSum(&bandStructure.energies);
+  if (withEigenvectors) {
+    mpi->allReduceSum(&bandStructure.eigenvectors);
+  }
+
+  bandStructure.buildSymmetries();
+  return bandStructure;
 }
 
 Particle ActiveBandStructure::getParticle() { return particle; }

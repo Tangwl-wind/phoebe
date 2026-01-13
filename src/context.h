@@ -16,6 +16,7 @@ class Context {
  private:
   std::string phFC2FileName;
   std::string phFC3FileName;
+  std::string phMagJFileName;
   std::string phonopyDispFileName;
   std::string phonopyBORNFileName;
 
@@ -180,6 +181,8 @@ public:
 
   std::string getPhFC3FileName();
   void setPhFC3FileName(const std::string &x);
+  std::string getPhMagJFileName();
+  void setPhMagJFileName(const std::string &x);
 
   std::string getPhonopyDispFileName();
   void setPhonopyDispFileName(const std::string &x);

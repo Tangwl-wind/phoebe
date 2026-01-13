@@ -568,7 +568,292 @@ void addPhPhScattering(BasePhScatteringMatrix &matrix, Context &context,
     }
   }
   loopPrint.close();
-  //if(mpi->mpiHead()) std::cout << std::endl; // print just for aesthetics 
+  //if(mpi->mpiHead()) std::cout << std::endl; // print just for aesthetics
+}
+
+// PHONON-MAGNON SCATTERING ================================================
+
+void addPhMagScattering(PhScatteringMatrix &matrix, Context &context,
+                        std::vector<VectorBTE> &inPopulations,
+                        std::vector<VectorBTE> &outPopulations,
+                        BaseBandStructure &phBandStructure,
+                        BaseBandStructure &magBandStructure,
+                        Eigen::MatrixXd &phBose, Eigen::MatrixXd &magBose,
+                        InteractionPhMag &couplingPhMag,
+                        std::shared_ptr<VectorBTE> linewidth) {
+
+  (void)phBose; // phonon occupations are implicit in the target phonon states
+
+  if (mpi->mpiHead()) {
+    std::cout << "\n------------- Phonon-magnon scattering -------------" << std::endl;
+  }
+
+  DeltaFunction *smearing = DeltaFunction::smearingFactory(context, phBandStructure);
+  int numCalculations = matrix.statisticsSweep.getNumCalculations();
+  double norm = 1. / double(magBandStructure.getNumPoints());
+
+  LoopPrint loopPrint("computing ph-mag contribution to scattering matrix",
+                      "phonon states",
+                      int(phBandStructure.getNumStates()));
+
+  std::vector<size_t> phStatesIterator = mpi->divideWorkIter(phBandStructure.getNumStates());
+
+  for (int iState = 0; iState < int(phStatesIterator.size()); ++iState) {
+    loopPrint.update();
+
+    StateIndex phState(phStatesIterator[iState]);
+    auto [iqPh, ibPh] = phBandStructure.getIndex(phState);
+    WavevectorIndex iqPhIdx(iqPh);
+    BandIndex ibPhIdx(ibPh);
+    Eigen::VectorXd phEnergies = phBandStructure.getEnergies(iqPhIdx);
+    double phEnergy = phEnergies(ibPhIdx.get());
+    auto phEigenvectors = phBandStructure.getEigenvectors(iqPhIdx);
+    Eigen::Vector3d qCart = phBandStructure.getWavevector(iqPhIdx);
+    BteIndex iBtePhIdx = phBandStructure.stateToBte(phState);
+    int iBtePh = iBtePhIdx.get();
+    auto magPoints = magBandStructure.getPoints();
+
+    // use magnon states on all MPI ranks; reduction happens after the call
+    std::vector<size_t> magStatesIterator = magBandStructure.parallelStateIterator();
+    for (size_t magStateRaw : magStatesIterator) {
+      StateIndex magInState(magStateRaw);
+      auto [ikMagIn, ibMagIn] = magBandStructure.getIndex(magInState);
+      WavevectorIndex ikMagInIdx(ikMagIn);
+      Eigen::VectorXd magInEnergies = magBandStructure.getEnergies(ikMagInIdx);
+      Eigen::MatrixXcd magInEigenvectors = magBandStructure.getEigenvectors(ikMagInIdx);
+      Eigen::Vector3d kInCart = magBandStructure.getWavevector(ikMagInIdx);
+      int nbMagIn = magInEnergies.size();
+
+      Eigen::Vector3d kAbsCrystal = magPoints.cartesianToCrystal(kInCart + qCart);
+      kAbsCrystal = magPoints.bzToWs(kAbsCrystal, Points::crystalCoordinates);
+      int ikAbs = magPoints.isPointStored(kAbsCrystal);
+      Eigen::Vector3d kEmCrystal = magPoints.cartesianToCrystal(kInCart - qCart);
+      kEmCrystal = magPoints.bzToWs(kEmCrystal, Points::crystalCoordinates);
+      int ikEm = magPoints.isPointStored(kEmCrystal);
+
+      if (ikAbs < 0 && ikEm < 0) {
+        continue;
+      }
+
+      Eigen::VectorXd magAbsEnergies;
+      Eigen::MatrixXcd magAbsEigenvectors;
+      if (ikAbs >= 0) {
+        WavevectorIndex ikAbsIdx(ikAbs);
+        magAbsEnergies = magBandStructure.getEnergies(ikAbsIdx);
+        magAbsEigenvectors = magBandStructure.getEigenvectors(ikAbsIdx);
+      }
+
+      Eigen::VectorXd magEmEnergies;
+      Eigen::MatrixXcd magEmEigenvectors;
+      if (ikEm >= 0) {
+        WavevectorIndex ikEmIdx(ikEm);
+        magEmEnergies = magBandStructure.getEnergies(ikEmIdx);
+        magEmEigenvectors = magBandStructure.getEigenvectors(ikEmIdx);
+      }
+
+      Eigen::Vector3d kAbsCart = (ikAbs >= 0) ? magPoints.getPointCoordinates(ikAbs, Points::cartesianCoordinates) : Eigen::Vector3d::Zero();
+      Eigen::Vector3d kEmCart = (ikEm >= 0) ? magPoints.getPointCoordinates(ikEm, Points::cartesianCoordinates) : Eigen::Vector3d::Zero();
+
+      auto coupling = couplingPhMag.getCouplingsSquared(qCart, kInCart, kAbsCart,
+                                                        kEmCart, phEigenvectors,
+                                                        magInEigenvectors,
+                                                        magAbsEigenvectors,
+                                                        magEmEigenvectors);
+
+      auto couplingAbs = coupling.first;
+      auto couplingEm = coupling.second;
+
+      for (int ibMag = 0; ibMag < nbMagIn; ++ibMag) {
+        double magEnergyIn = magInEnergies(ibMag);
+        StateIndex magInBandState(magBandStructure.getIndex(ikMagInIdx, BandIndex(ibMag)));
+        BteIndex magInBte = magBandStructure.stateToBte(magInBandState);
+
+        // absorption: k+q
+        if (ikAbs >= 0 && couplingAbs.size() > 0) {
+          WavevectorIndex ikAbsIdx(ikAbs);
+          int nbAbs = magAbsEnergies.size();
+          for (int ibAbs = 0; ibAbs < nbAbs; ++ibAbs) {
+            double magEnergyAbs = magAbsEnergies(ibAbs);
+            double deltaAbs = smearing->getSmearing(phEnergy + magEnergyIn - magEnergyAbs);
+            if (deltaAbs <= 0.) continue;
+
+            StateIndex magAbsState(magBandStructure.getIndex(ikAbsIdx, BandIndex(ibAbs)));
+            BteIndex magAbsBte = magBandStructure.stateToBte(magAbsState);
+
+            for (int iCalc = 0; iCalc < numCalculations; ++iCalc) {
+              double magInPop = magBose(iCalc, magInBte.get());
+              double magAbsPop = magBose(iCalc, magAbsBte.get());
+              double totalRate = pi * couplingAbs(ibPhIdx.get(), ibMag, ibAbs) *
+                  magInPop * (magAbsPop + 1.) * deltaAbs * norm;
+              if (matrix.matrixCase == fullMatrix) {
+                if (matrix.theMatrix.indicesAreLocal(iBtePh, iBtePh)) {
+                  linewidth->operator()(iCalc, 0, iBtePh) += totalRate;
+                  matrix.theMatrix(iBtePh, iBtePh) += totalRate;
+                }
+              } else if (matrix.matrixCase == matrixVectorProduct) {
+                for (unsigned int iInput = 0; iInput < inPopulations.size(); iInput++) {
+                  for (int i : {0, 1, 2}) {
+                    outPopulations[iInput](iCalc, i, iBtePh) +=
+                        totalRate * inPopulations[iInput](iCalc, i, iBtePh);
+                  }
+                }
+              } else {
+                linewidth->operator()(iCalc, 0, iBtePh) += totalRate;
+              }
+            }
+          }
+        }
+
+        // emission: k-q
+        if (ikEm >= 0 && couplingEm.size() > 0) {
+          WavevectorIndex ikEmIdx(ikEm);
+          int nbEm = magEmEnergies.size();
+          for (int ibEm = 0; ibEm < nbEm; ++ibEm) {
+            double magEnergyEm = magEmEnergies(ibEm);
+            double deltaEm = smearing->getSmearing(magEnergyIn - magEnergyEm - phEnergy);
+            if (deltaEm <= 0.) continue;
+
+            StateIndex magEmState(magBandStructure.getIndex(ikEmIdx, BandIndex(ibEm)));
+            BteIndex magEmBte = magBandStructure.stateToBte(magEmState);
+
+            for (int iCalc = 0; iCalc < numCalculations; ++iCalc) {
+              double magEmPop = magBose(iCalc, magEmBte.get());
+              double magInPop = magBose(iCalc, magInBte.get());
+              double totalRate = pi * couplingEm(ibPhIdx.get(), ibMag, ibEm) *
+                  magEmPop * (magInPop + 1.) * deltaEm * norm;
+              if (matrix.matrixCase == fullMatrix) {
+                if (matrix.theMatrix.indicesAreLocal(iBtePh, iBtePh)) {
+                  linewidth->operator()(iCalc, 0, iBtePh) += totalRate;
+                  matrix.theMatrix(iBtePh, iBtePh) += totalRate;
+                }
+              } else if (matrix.matrixCase == matrixVectorProduct) {
+                for (unsigned int iInput = 0; iInput < inPopulations.size(); iInput++) {
+                  for (int i : {0, 1, 2}) {
+                    outPopulations[iInput](iCalc, i, iBtePh) +=
+                        totalRate * inPopulations[iInput](iCalc, i, iBtePh);
+                  }
+                }
+              } else {
+                linewidth->operator()(iCalc, 0, iBtePh) += totalRate;
+              }
+            }
+          }
+        }
+      }
+    }
+
+    if (couplingPhMag.hasPairCouplings()) {
+      int numMagPoints = magBandStructure.getNumPoints();
+      for (int ikMag1 = 0; ikMag1 < numMagPoints; ++ikMag1) {
+        WavevectorIndex ikMag1Idx(ikMag1);
+        Eigen::Vector3d k1Cart = magBandStructure.getWavevector(ikMag1Idx);
+        Eigen::Vector3d k2Crystal = magPoints.cartesianToCrystal(qCart - k1Cart);
+        k2Crystal = magPoints.bzToWs(k2Crystal, Points::crystalCoordinates);
+        int ikMag2 = magPoints.isPointStored(k2Crystal);
+        if (ikMag2 < 0) {
+          continue;
+        }
+        if (ikMag1 > ikMag2) {
+          continue;
+        }
+
+        WavevectorIndex ikMag2Idx(ikMag2);
+        Eigen::VectorXd mag1Energies = magBandStructure.getEnergies(ikMag1Idx);
+        Eigen::VectorXd mag2Energies = magBandStructure.getEnergies(ikMag2Idx);
+        Eigen::MatrixXcd mag1Eigenvectors = magBandStructure.getEigenvectors(ikMag1Idx);
+        Eigen::MatrixXcd mag2Eigenvectors = magBandStructure.getEigenvectors(ikMag2Idx);
+        Eigen::Vector3d k2Cart = magBandStructure.getWavevector(ikMag2Idx);
+
+        auto pairCoupling = couplingPhMag.getPairCouplingsSquared(
+            qCart, k1Cart, k2Cart, phEigenvectors, mag1Eigenvectors,
+            mag2Eigenvectors);
+        auto couplingCreate = pairCoupling.first;
+        auto couplingAnnih = pairCoupling.second;
+
+        if (couplingCreate.size() == 0 && couplingAnnih.size() == 0) {
+          continue;
+        }
+
+        int nbMag1 = mag1Energies.size();
+        int nbMag2 = mag2Energies.size();
+        for (int ibMag1 = 0; ibMag1 < nbMag1; ++ibMag1) {
+          for (int ibMag2 = 0; ibMag2 < nbMag2; ++ibMag2) {
+            if (ikMag1 == ikMag2 && ibMag2 < ibMag1) {
+              continue;
+            }
+            double magEnergy1 = mag1Energies(ibMag1);
+            double magEnergy2 = mag2Energies(ibMag2);
+
+            StateIndex mag1State(magBandStructure.getIndex(ikMag1Idx, BandIndex(ibMag1)));
+            StateIndex mag2State(magBandStructure.getIndex(ikMag2Idx, BandIndex(ibMag2)));
+            BteIndex mag1Bte = magBandStructure.stateToBte(mag1State);
+            BteIndex mag2Bte = magBandStructure.stateToBte(mag2State);
+            double symmetryFactor = (ikMag1 == ikMag2 && ibMag1 == ibMag2) ? 0.5 : 1.0;
+
+            // phonon absorption: ph -> mag1 + mag2
+            if (couplingCreate.size() > 0) {
+              double deltaCreate = smearing->getSmearing(phEnergy - magEnergy1 - magEnergy2);
+              if (deltaCreate > 0.) {
+                for (int iCalc = 0; iCalc < numCalculations; ++iCalc) {
+                  double mag1Pop = magBose(iCalc, mag1Bte.get());
+                  double mag2Pop = magBose(iCalc, mag2Bte.get());
+                  double totalRate = pi * symmetryFactor *
+                      couplingCreate(ibPhIdx.get(), ibMag1, ibMag2) *
+                      (mag1Pop + 1.) * (mag2Pop + 1.) * deltaCreate * norm;
+                  if (matrix.matrixCase == fullMatrix) {
+                    if (matrix.theMatrix.indicesAreLocal(iBtePh, iBtePh)) {
+                      linewidth->operator()(iCalc, 0, iBtePh) += totalRate;
+                      matrix.theMatrix(iBtePh, iBtePh) += totalRate;
+                    }
+                  } else if (matrix.matrixCase == matrixVectorProduct) {
+                    for (unsigned int iInput = 0; iInput < inPopulations.size(); iInput++) {
+                      for (int i : {0, 1, 2}) {
+                        outPopulations[iInput](iCalc, i, iBtePh) +=
+                            totalRate * inPopulations[iInput](iCalc, i, iBtePh);
+                      }
+                    }
+                  } else {
+                    linewidth->operator()(iCalc, 0, iBtePh) += totalRate;
+                  }
+                }
+              }
+            }
+
+            // phonon emission: mag1 + mag2 -> ph
+            if (couplingAnnih.size() > 0) {
+              double deltaAnnih = smearing->getSmearing(magEnergy1 + magEnergy2 - phEnergy);
+              if (deltaAnnih > 0.) {
+                for (int iCalc = 0; iCalc < numCalculations; ++iCalc) {
+                  double mag1Pop = magBose(iCalc, mag1Bte.get());
+                  double mag2Pop = magBose(iCalc, mag2Bte.get());
+                  double totalRate = pi * symmetryFactor *
+                      couplingAnnih(ibPhIdx.get(), ibMag1, ibMag2) *
+                      mag1Pop * mag2Pop * deltaAnnih * norm;
+                  if (matrix.matrixCase == fullMatrix) {
+                    if (matrix.theMatrix.indicesAreLocal(iBtePh, iBtePh)) {
+                      linewidth->operator()(iCalc, 0, iBtePh) += totalRate;
+                      matrix.theMatrix(iBtePh, iBtePh) += totalRate;
+                    }
+                  } else if (matrix.matrixCase == matrixVectorProduct) {
+                    for (unsigned int iInput = 0; iInput < inPopulations.size(); iInput++) {
+                      for (int i : {0, 1, 2}) {
+                        outPopulations[iInput](iCalc, i, iBtePh) +=
+                            totalRate * inPopulations[iInput](iCalc, i, iBtePh);
+                      }
+                    }
+                  } else {
+                    linewidth->operator()(iCalc, 0, iBtePh) += totalRate;
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  loopPrint.close();
 }
 
 // ISOTOPE SCATTERING =====================================================
